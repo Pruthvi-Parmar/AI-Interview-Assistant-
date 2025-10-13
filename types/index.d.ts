@@ -268,6 +268,7 @@ export interface ResponseAnalysis {
   overallScore: number; // 1-10 scale
   suggestedNextDifficulty: number;
   reasoning: string;
+  isOnTopic?: boolean; // Whether the response stays within the assigned role
 }
 
 interface QuestionGenerationRequest {

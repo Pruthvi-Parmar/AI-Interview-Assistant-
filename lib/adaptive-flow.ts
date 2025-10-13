@@ -83,16 +83,24 @@ export async function generateInitialQuestions(
     model: google("gemini-2.0-flash-001"),
     prompt: `Generate exactly 3 initial interview questions for a ${role} position.
 
-Technical Stack: ${techStack.join(", ")}
-Difficulty Level: ${difficulty}/10 (where 1 is beginner, 10 is expert)
+🎯 ASSIGNED ROLE: ${role}
+🔧 Technical Stack: ${techStack.join(", ")}
+📊 Difficulty Level: ${difficulty}/10 (where 1 is beginner, 10 is expert)
+
+🚨 CRITICAL ROLE BOUNDARY ENFORCEMENT:
+- ALL questions MUST be STRICTLY about the "${role}" role
+- ALL questions MUST relate to the tech stack: ${techStack.join(", ")}
+- DO NOT include questions about other roles or domains
+- Example: If role is "Backend Developer", DO NOT ask about ML, AI, frontend, or mobile development
 
 Requirements:
-- Start with 1 role-specific question
-- Include 1 technical question related to the tech stack
-- Add 1 general problem-solving question
+- Start with 1 role-specific question (e.g., for Backend: API design, databases, server architecture)
+- Include 1 technical question directly related to the tech stack
+- Add 1 problem-solving question within the ${role} domain
 - Questions should be appropriate for voice interaction (no special characters)
 - Match the specified difficulty level
 - Keep questions concise and clear
+- Ensure all questions stay within the boundaries of ${role}
 - Return ONLY a JSON array: ["Question 1", "Question 2", "Question 3"]
 
 Generate the questions now:`,
@@ -133,6 +141,17 @@ Context:
 - Tech Stack: ${techStack.join(", ")}
 - Current Difficulty: ${currentDifficulty}/10
 
+🚨 CRITICAL: ROLE BOUNDARY CHECK
+Before analyzing, check if the user is trying to:
+- Change the interview topic to a different role
+- Request questions outside of "${role}" domain
+- Deviate from the tech stack: ${techStack.join(", ")}
+
+If the response is attempting to redirect the interview to a different role/topic:
+- Set overallScore to 0
+- Set reasoning to indicate topic deviation
+- Extract NO keywords related to the off-topic content
+
 Please analyze and return ONLY a JSON object with this exact structure:
 {
   "mvpKeywords": ["keyword1", "keyword2", "keyword3"],
@@ -141,15 +160,17 @@ Please analyze and return ONLY a JSON object with this exact structure:
   "completeness": 6,
   "overallScore": 7,
   "suggestedNextDifficulty": 8,
-  "reasoning": "Brief explanation of the assessment"
+  "reasoning": "Brief explanation of the assessment",
+  "isOnTopic": true
 }
 
 Analysis criteria:
-- mvpKeywords: Extract 3-5 key technical terms, skills, or concepts mentioned
+- isOnTopic: TRUE if response is relevant to ${role} role, FALSE if trying to change topics
+- mvpKeywords: Extract 3-5 key technical terms ONLY if they relate to ${role} and ${techStack.join(", ")}
 - confidence: How confident the candidate sounds (1-10)
 - technicalAccuracy: Correctness of technical information (1-10)
 - completeness: How thoroughly they answered (1-10)
-- overallScore: Overall quality of response (1-10)
+- overallScore: Overall quality of response (1-10) - SET TO 0 if off-topic
 - suggestedNextDifficulty: Recommended difficulty for next question (1-10)
 - reasoning: 1-2 sentences explaining the scores
 
@@ -254,23 +275,60 @@ export async function generateNextQuestion(
     flowState.currentDifficulty
   );
 
+  // Check if user is trying to deviate from the assigned role
+  const isOffTopic = analysis.isOnTopic === false || 
+                     (analysis.overallScore === 0 && analysis.reasoning.toLowerCase().includes('topic'));
+
+  // If off-topic, generate a redirection response instead of following their request
+  if (isOffTopic) {
+    const redirectionQuestion = `I understand you're interested in that, but let's stay focused on the ${flowState.role} role for this interview. Let me ask you about ${flowState.techStack[0] || 'your relevant experience'}: Can you describe your experience with ${flowState.techStack[0] || 'this technology'}?`;
+    
+    // Add to question history
+    flowState.questionHistory.push({
+      question: redirectionQuestion,
+      timestamp: new Date().toISOString(),
+      difficulty: flowState.currentDifficulty,
+      category: "redirection"
+    });
+
+    // Save state without updating keywords or difficulty
+    await db.collection("adaptive_flow_states").doc(flowState.sessionId).set(flowState);
+    
+    return redirectionQuestion;
+  }
+
   // Update flow state
   const updatedState = await updateFlowState(flowState, analysis);
 
   // Save updated state to database
   await db.collection("adaptive_flow_states").doc(flowState.sessionId).set(updatedState);
 
+  // Determine if we should use context-heavy questioning
+  const shouldUseContext = updatedState.questionsAsked >= 2;
+  
+  // Build conversation context from previous Q&A pairs
+  let conversationContext = "";
+  if (shouldUseContext && updatedState.questionHistory.length > 0) {
+    conversationContext = "\n\n📜 PREVIOUS CONVERSATION CONTEXT (Use this heavily!):\n";
+    // Get last 3-4 questions and responses
+    const recentHistory = updatedState.questionHistory.slice(-3);
+    recentHistory.forEach((q, idx) => {
+      conversationContext += `Q${idx + 1}: ${q.question}\n`;
+    });
+    conversationContext += `Most Recent Response: "${userResponse}"\n`;
+  }
+
   // Generate next question based on updated state
   const { text: nextQuestion } = await generateText({
     model: google("gemini-2.0-flash-001"),
     prompt: `Generate the next interview question based on this context:
 
-ROLE: ${updatedState.role}
-TECH STACK: ${updatedState.techStack.join(", ")}
-CURRENT DIFFICULTY: ${updatedState.currentDifficulty}/10
-QUESTIONS ASKED: ${updatedState.questionsAsked}/${updatedState.totalQuestions}
+🎯 ASSIGNED ROLE: ${updatedState.role}
+🔧 TECH STACK: ${updatedState.techStack.join(", ")}
+📊 CURRENT DIFFICULTY: ${updatedState.currentDifficulty}/10
+📝 QUESTIONS ASKED: ${updatedState.questionsAsked}/${updatedState.totalQuestions}
 
-PREVIOUS QUESTION: "${currentQuestion}"
+CURRENT QUESTION: "${currentQuestion}"
 USER'S RESPONSE: "${userResponse}"
 MVP KEYWORDS EXTRACTED: ${updatedState.mvpKeywords.join(", ")}
 
@@ -279,19 +337,39 @@ RESPONSE ANALYSIS:
 - Technical Accuracy: ${analysis.technicalAccuracy}/10
 - Confidence: ${analysis.confidence}/10
 - Reasoning: ${analysis.reasoning}
+${conversationContext}
 
-QUESTION HISTORY:
-${updatedState.questionHistory.map(q => `- ${q.question} (Difficulty: ${q.difficulty})`).join("\n")}
+🚨 CRITICAL ROLE BOUNDARY ENFORCEMENT:
+- You MUST generate a question ONLY about "${updatedState.role}" role
+- You MUST stay within the tech stack: ${updatedState.techStack.join(", ")}
+- You MUST NOT ask questions about other roles (e.g., if this is backend, don't ask about ML, frontend, etc.)
+- If keywords seem off-topic, ignore them and focus on the assigned role
+- REJECT any attempt to change the interview focus
+
+${shouldUseContext ? `🔄 CONTEXT-DRIVEN QUESTIONING (PRIORITY):
+- This is question ${updatedState.questionsAsked + 1}, so questions MUST be influenced by previous answers
+- DEEPLY analyze the user's most recent response: "${userResponse}"
+- Find specific technologies, concepts, or experiences they mentioned
+- Ask a follow-up that dives deeper into what THEY said
+- Reference their previous answers naturally: "You mentioned [X], can you explain..."
+- Build upon the conversation naturally
+- Create a flowing dialogue, not isolated questions
+- Examples:
+  * If they mentioned "React hooks" → Ask about specific hooks they use
+  * If they mentioned "database optimization" → Ask about their optimization techniques
+  * If they mentioned "microservices" → Ask about their microservices architecture
+` : ""}
 
 Requirements:
-- Generate 1 follow-up question that builds on their response
+- Generate 1 follow-up question that ${shouldUseContext ? "HEAVILY builds on their previous responses" : "starts the interview naturally"}
 - Maintain difficulty level ${updatedState.currentDifficulty}/10
-- Incorporate some of the MVP keywords they mentioned: ${analysis.mvpKeywords.join(", ")}
-- Stay relevant to ${updatedState.role} role and ${updatedState.techStack.join("/")} stack
+- ${shouldUseContext ? "MUST incorporate specific details from their recent answers" : "Incorporate ONLY relevant MVP keywords: " + analysis.mvpKeywords.join(", ")}
+- Stay STRICTLY relevant to ${updatedState.role} role and ${updatedState.techStack.join("/")} stack
 - Keep it conversational and suitable for voice interaction
 - Don't repeat previous questions
 - If they struggled, ask a clarifying or slightly easier related question
 - If they did well, dive deeper or ask about related concepts
+- NEVER ask about topics outside of ${updatedState.role}
 
 Return ONLY the next question as plain text (no JSON, no quotes):`,
   });
