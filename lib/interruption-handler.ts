@@ -63,10 +63,11 @@ export class InterruptionHandler {
   }
 
   /**
-   * Records an interruption event and calculates metrics
+   * Records one interruption: `delay` is the time from the first event showing the
+   * user speaking to the event reporting that the assistant stopped (client clock).
    */
-  recordInterruption(aiSpeechStartTime: number, userSpeechDetectedTime: number): void {
-    const delay = userSpeechDetectedTime - aiSpeechStartTime;
+  recordInterruption(userSpeechDetectedTime: number, assistantStoppedTime: number): void {
+    const delay = assistantStoppedTime - userSpeechDetectedTime;
     
     this.interruptionTimes.push(delay);
     this.metrics.totalInterruptions++;
@@ -200,59 +201,55 @@ ${metrics.averageInterruptionDelay <= this.config.maxInterruptionDelay
 }
 
 /**
- * Enhanced VAPI message handler for interruption events
+ * Tracks interruptions across VAPI messages. Create it ONCE per call: it keeps state
+ * between messages. VAPI itself stops the audio (see `stopSpeakingPlan`); this only
+ * observes, and counts an attempt as failed if the assistant is still talking after
+ * `failAfterMs`.
  */
 export function createInterruptionAwareMessageHandler(
   handler: InterruptionHandler,
   onInterruption: () => void,
   onSpeechStart: () => void,
-  onSpeechEnd: () => void
+  onSpeechEnd: () => void,
+  failAfterMs = 2000,
+  now: () => number = Date.now
 ) {
-  let aiSpeechStartTime: number | null = null;
+  let assistantSpeaking = false;
+  let userDetectedAt: number | null = null;
 
   return (message: any) => {
-    const timestamp = Date.now();
+    const timestamp = now();
 
-    // Track AI speech timing
-    if (message.type === "speech-start" && message.role === "assistant") {
-      aiSpeechStartTime = timestamp;
-      onSpeechStart();
-    }
-
-    if (message.type === "speech-end" && message.role === "assistant") {
-      aiSpeechStartTime = null;
-      onSpeechEnd();
-    }
-
-    // Detect user interruptions with high precision
-    if (message.type === "transcript" && message.role === "user") {
-      if (message.transcriptType === "partial" && aiSpeechStartTime) {
-        // User started speaking while AI was speaking
-        handler.recordInterruption(aiSpeechStartTime, timestamp);
-        onInterruption();
+    if (message.type === "speech-update" && message.role === "assistant") {
+      if (message.status === "started") {
+        assistantSpeaking = true;
+        userDetectedAt = null;
+        onSpeechStart();
+      } else if (message.status === "stopped") {
+        if (userDetectedAt !== null) {
+          const delay = timestamp - userDetectedAt;
+          handler.recordInterruption(userDetectedAt, timestamp);
+          if (delay <= failAfterMs) handler.recordSuccessfulCancellation();
+          else handler.recordFailedCancellation(`assistant spoke for ${delay}ms after the user started`);
+        }
+        assistantSpeaking = false;
+        userDetectedAt = null;
+        onSpeechEnd();
       }
+      return;
     }
 
-    // Handle explicit interruption events
-    if (message.type === "user-interrupted") {
-      if (aiSpeechStartTime) {
-        handler.recordInterruption(aiSpeechStartTime, timestamp);
-      }
+    const userSpeaking =
+      (message.type === "transcript" && message.role === "user" &&
+        message.transcriptType === "partial" && message.transcript?.trim().length > 0) ||
+      (message.type === "speech-update" && message.role === "user" && message.status === "started") ||
+      message.type === "voice-input" ||
+      message.type === "user-interrupted";
+
+    // Only the first signal of an attempt sets the clock.
+    if (userSpeaking && assistantSpeaking && userDetectedAt === null) {
+      userDetectedAt = timestamp;
       onInterruption();
-    }
-
-    // Handle voice input detection
-    if (message.type === "voice-input" && aiSpeechStartTime) {
-      handler.recordInterruption(aiSpeechStartTime, timestamp);
-      onInterruption();
-    }
-
-    // Handle speech updates for fine-grained control
-    if (message.type === "speech-update" && message.role === "user" && message.status === "started") {
-      if (aiSpeechStartTime) {
-        handler.recordInterruption(aiSpeechStartTime, timestamp);
-        onInterruption();
-      }
     }
   };
 }

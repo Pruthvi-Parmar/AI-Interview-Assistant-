@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 
 import { cn } from "@/lib/utils";
@@ -61,6 +61,17 @@ const Agent = ({
     maxInterruptionDelay: 150, // Target: under 150ms for ultra-responsive interruption
   }));
 
+  // One stateful handler for the whole call; recreating it per message loses its timers.
+  const onInterruptionRef = useRef<() => void>(() => {});
+  const [interruptionAwareHandler] = useState(() =>
+    createInterruptionAwareMessageHandler(
+      interruptionHandler,
+      () => onInterruptionRef.current(),
+      () => {},
+      () => {}
+    )
+  );
+
   useEffect(() => {
     let speechStartTime: number | null = null;
 
@@ -87,6 +98,13 @@ const Agent = ({
           console.log("🔄 Adaptive flow generated next question:", nextQuestion);
           setCurrentQuestion(nextQuestion);
           setQuestionIndex(prev => prev + 1);
+          // The spoken interview is driven by VAPI's model, so it must be told the question.
+          vapi.send({
+            type: "add-message",
+            message: { role: "system", content: `Ask this question next, in your own turn: ${nextQuestion}` },
+            // Default is true, which would start a second reply on top of the one in progress.
+            triggerResponseEnabled: false,
+          });
         });
       }
       
@@ -116,22 +134,6 @@ const Agent = ({
           handleUserInterruption();
         }
       }
-      
-      // Use the enhanced interruption handler
-      const interruptionAwareHandler = createInterruptionAwareMessageHandler(
-        interruptionHandler,
-        () => {
-          console.log("🚨 Interruption detected by handler!");
-          handleUserInterruption();
-          setInterruptionCount(prev => prev + 1);
-        },
-        () => {
-          console.log("🤖 AI speech start detected by handler");
-        },
-        () => {
-          console.log("🤖 AI speech end detected by handler");
-        }
-      );
       
       // Process message through interruption handler
       interruptionAwareHandler(message);
@@ -163,21 +165,13 @@ const Agent = ({
         setIsUserSpeaking(true);
         setIsListening(true);
         
-        // Cancel any ongoing TTS if possible
-        try {
-          // VAPI handles TTS cancellation internally when user speaks
-          // But we can send a message to ensure it stops
-          vapi.send({
-            type: "add-message",
-            message: {
-              role: "system",
-              content: "User is speaking - stop current response immediately"
-            }
-          });
-        } catch (error) {
-          console.warn("Could not send interruption message:", error);
-        }
+        // Playback is stopped by VAPI (assistant.stopSpeakingPlan); an add-message does not stop it.
       }
+    };
+
+    onInterruptionRef.current = () => {
+      handleUserInterruption();
+      setInterruptionCount(prev => prev + 1);
     };
 
     const onError = (error: any) => {
@@ -227,7 +221,7 @@ const Agent = ({
       vapi.off("speech-end", onSpeechEnd);
       vapi.off("error", onError);
     };
-  }, [isSpeaking, isUserSpeaking]);
+  }, [isSpeaking, isUserSpeaking, adaptiveHandler, interruptionAwareHandler]);
 
   // Cleanup effect for component unmounting
   useEffect(() => {
