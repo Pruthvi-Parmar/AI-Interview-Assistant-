@@ -1,4 +1,5 @@
 import { generateText } from "ai";
+import { GEMINI_MODEL } from "@/lib/gemini-model";
 import { google } from "@ai-sdk/google";
 import { db } from "@/firebase/admin";
 import { getRandomInterviewCover } from "@/lib/utils";
@@ -65,7 +66,7 @@ export async function POST(request: Request) {
 
           // Generate questions based on template configuration
           const { text: generatedQuestions } = await generateText({
-            model: google("gemini-2.0-flash-001"),
+            model: google(GEMINI_MODEL),
             prompt: `Generate exactly ${
               interviewAmount
             } interview questions for a ${interviewRole} position at ${
@@ -147,7 +148,7 @@ Generate the questions now:`,
     } else {
       // Fallback to original logic for backward compatibility
       const { text: generatedQuestions } = await generateText({
-        model: google("gemini-2.0-flash-001"),
+        model: google(GEMINI_MODEL),
         prompt: `Prepare questions for a job interview.
           The job role is ${interviewRole}.
           The job experience level is ${interviewLevel}.

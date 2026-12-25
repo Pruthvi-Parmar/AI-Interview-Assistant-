@@ -1,6 +1,7 @@
 "use server";
 
 import { generateText } from "ai";
+import { GEMINI_MODEL } from "@/lib/gemini-model";
 import { google } from "@ai-sdk/google";
 import { db } from "@/firebase/admin";
 
@@ -80,7 +81,7 @@ export async function generateInitialQuestions(
   difficulty: number
 ): Promise<string[]> {
   const { text: questionsResponse } = await generateText({
-    model: google("gemini-2.0-flash-001"),
+    model: google(GEMINI_MODEL),
     prompt: `Generate exactly 3 initial interview questions for a ${role} position.
 
 🎯 ASSIGNED ROLE: ${role}
@@ -130,7 +131,7 @@ export async function analyzeUserResponse(
   currentDifficulty: number
 ): Promise<ResponseAnalysis> {
   const { text: analysisResponse } = await generateText({
-    model: google("gemini-2.0-flash-001"),
+    model: google(GEMINI_MODEL),
     prompt: `Analyze this interview response for an ${role} position:
 
 QUESTION: "${currentQuestion}"
@@ -178,7 +179,8 @@ Analyze now:`,
   });
 
   try {
-    const analysis = JSON.parse(analysisResponse.trim());
+    // Models often wrap JSON in a markdown fence; without this the default below hides the score.
+    const analysis = JSON.parse(analysisResponse.replace(/^\s*```(?:json)?\s*|\s*```\s*$/g, "").trim());
     return analysis;
   } catch (error) {
     console.error("Error parsing response analysis:", error);
@@ -320,7 +322,7 @@ export async function generateNextQuestion(
 
   // Generate next question based on updated state
   const { text: nextQuestion } = await generateText({
-    model: google("gemini-2.0-flash-001"),
+    model: google(GEMINI_MODEL),
     prompt: `Generate the next interview question based on this context:
 
 🎯 ASSIGNED ROLE: ${updatedState.role}

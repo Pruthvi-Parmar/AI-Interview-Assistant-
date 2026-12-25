@@ -1,6 +1,7 @@
 "use server";
 
 import { generateText } from "ai";
+import { GEMINI_MODEL } from "@/lib/gemini-model";
 import { google } from "@ai-sdk/google";
 
 import { db } from "@/firebase/admin";
@@ -56,7 +57,7 @@ export async function createFeedback(params: CreateFeedbackParams) {
     `;
 
     const { text } = await generateText({
-      model: google("gemini-2.0-flash-001"),
+      model: google(GEMINI_MODEL),
       prompt: `${enhancedPrompt}
 
 CRITICAL: Return ONLY valid JSON in this EXACT format (no markdown, no explanations):

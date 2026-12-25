@@ -1,6 +1,7 @@
 "use server";
 
 import { generateText } from "ai";
+import { GEMINI_MODEL } from "@/lib/gemini-model";
 import { google } from "@ai-sdk/google";
 import { db } from "@/firebase/admin";
 import { z } from "zod";
@@ -424,7 +425,7 @@ export async function generateQuestionsForTemplate(
 
     const template = templateDoc.data() as InterviewTemplate;
     const { text: questions } = await generateText({
-      model: google("gemini-2.0-flash-001"),
+      model: google(GEMINI_MODEL),
       prompt: `Generate ${template.questionCount} interview questions for a ${template.industry} position at ${template.experienceLevel} level.
 
 Template Configuration:
