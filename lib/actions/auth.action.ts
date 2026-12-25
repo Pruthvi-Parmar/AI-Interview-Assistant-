@@ -4,69 +4,7 @@ import { db } from "@/firebase/admin";
 import { auth } from "@/firebase/client";
 import { signInWithEmailAndPassword, createUserWithEmailAndPassword } from "firebase/auth";
 import { cookies } from "next/headers";
-
-export async function signIn(params: SignInParams) {
-  const { email, idToken } = params;
-
-  try {
-    const userRecord = await db.collection("users").where("email", "==", email).limit(1).get();
-
-    if (userRecord.empty) {
-      return { success: false, error: "User not found" };
-    }
-
-    const userDoc = userRecord.docs[0];
-    const userData = userDoc.data();
-
-    // Set session cookie
-    const cookieStore = await cookies();
-    cookieStore.set("session", userData.uid, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
-      sameSite: "lax",
-      maxAge: 60 * 60 * 24 * 7, // 7 days
-    });
-
-    return {
-      success: true,
-      user: {
-        id: userDoc.id,
-        name: userData.name,
-        email: userData.email,
-      },
-    };
-  } catch (error) {
-    console.error("Error signing in:", error);
-    return { success: false, error: "Failed to sign in" };
-  }
-}
-
-export async function signUp(params: SignUpParams) {
-  const { uid, name, email, password } = params;
-
-  try {
-    const user = {
-      uid,
-      name,
-      email,
-      createdAt: new Date().toISOString(),
-    };
-
-    await db.collection("users").doc(uid).set(user);
-
-    return {
-      success: true,
-      user: {
-        id: uid,
-        name,
-        email,
-      },
-    };
-  } catch (error) {
-    console.error("Error signing up:", error);
-    return { success: false, error: "Failed to sign up" };
-  }
-}
+import { createSession, readSession } from "@/lib/session";
 
 // Sign out user by clearing the session cookie
 export async function signOut() {
@@ -78,34 +16,26 @@ export async function signOut() {
 export async function getCurrentUser(): Promise<User | null> {
   const cookieStore = await cookies();
 
-  const sessionCookie = cookieStore.get("session")?.value;
-  console.log("Session cookie value:", sessionCookie);
-  
-  if (!sessionCookie) {
-    console.log("No session cookie found");
+  const session = await readSession(cookieStore.get("session")?.value);
+
+  if (!session) {
     return null;
   }
 
   try {
-    // Find user by uid in the session cookie
     const userRecord = await db
       .collection("users")
-      .where("uid", "==", sessionCookie)
+      .where("uid", "==", session.uid)
       .limit(1)
       .get();
-    
-    console.log("User record found:", !userRecord.empty);
-    
+
     if (userRecord.empty) {
-      console.log("No user found with uid:", sessionCookie);
       return null;
     }
 
     const userDoc = userRecord.docs[0];
     const userData = userDoc.data();
-    
-    console.log("User data found:", userData);
-    
+
     return {
       id: userDoc.id,
       name: userData.name,
@@ -166,6 +96,7 @@ export async function adminSignIn(email: string, password: string) {
 
     return {
       success: true,
+      sessionCookie: await createSession(await user.getIdToken()),
       admin: {
         id: adminDoc.id,
         name: adminData.name,
@@ -198,14 +129,25 @@ export async function adminSignOut(adminId: string) {
   }
 }
 
-export async function verifyAdminSession(adminId: string) {
+export async function verifyAdminSession(sessionCookie: string) {
   try {
-    const adminDoc = await db.collection("admin_users").doc(adminId).get();
+    const session = await readSession(sessionCookie);
 
-    if (!adminDoc.exists) {
+    if (!session?.email) {
+      return { success: false, error: "Invalid session" };
+    }
+
+    const adminRecord = await db
+      .collection("admin_users")
+      .where("email", "==", session.email)
+      .limit(1)
+      .get();
+
+    if (adminRecord.empty) {
       return { success: false, error: "Admin not found" };
     }
 
+    const adminDoc = adminRecord.docs[0];
     const adminData = adminDoc.data();
     if (!adminData) {
       return { success: false, error: "Admin data not found" };

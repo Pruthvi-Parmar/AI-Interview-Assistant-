@@ -132,3 +132,6 @@ ui-debug.log*
 # yarn.lock
 # pnpm-lock.yaml
 ADMIN_PANEL_README.md
+
+# curl cookie jars
+*cookies*.txt

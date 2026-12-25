@@ -58,7 +58,7 @@ export default function AdminLoginForm() {
             type="email"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
-            placeholder="admin@interviewpro.com"
+            placeholder="you@example.com"
             required
             disabled={isLoading}
           />
@@ -85,12 +85,6 @@ export default function AdminLoginForm() {
           {isLoading ? "Signing in..." : "Sign In"}
         </Button>
       </form>
-
-      <div className="text-center text-sm text-gray-500">
-        <p>Default credentials:</p>
-        <p>Email: admin@interviewpro.com</p>
-        <p>Password: admin123456</p>
-      </div>
     </div>
   );
 }

@@ -9,6 +9,11 @@ export async function GET(request: NextRequest) {
     return Response.json({ error: "Not allowed in production" }, { status: 403 });
   }
 
+  const password = process.env.SETUP_ADMIN_PASSWORD;
+  if (!password) {
+    return Response.json({ error: "Set SETUP_ADMIN_PASSWORD first" }, { status: 400 });
+  }
+
   try {
     console.log("Setting up admin user and sample templates...");
 
@@ -17,7 +22,7 @@ export async function GET(request: NextRequest) {
       email: "admin@interviewpro.com",
       name: "Admin User",
       role: "super_admin",
-      password: "admin123456",
+      password,
     });
 
     if (!adminResult.success || !adminResult.adminId) {

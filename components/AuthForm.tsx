@@ -17,7 +17,6 @@ import {
 import { Form } from "@/components/ui/form";
 import { Button } from "@/components/ui/button";
 
-import { signIn, signUp } from "@/lib/actions/auth.action";
 import FormField from "./FormField";
 
 const authFormSchema = (type: FormType) => {
@@ -96,11 +95,8 @@ const AuthForm = ({ type }: { type: FormType }) => {
           return;
         }
 
-        // Store session token in localStorage as fallback
-        if (result.sessionToken) {
-          localStorage.setItem("sessionToken", result.sessionToken);
-          localStorage.setItem("userData", JSON.stringify(result.user));
-        }
+        // Shown in the UI only; access is decided by the signed session cookie
+        localStorage.setItem("userData", JSON.stringify(result.user));
 
         toast.success("Signed in successfully!");
         router.push("/interview");

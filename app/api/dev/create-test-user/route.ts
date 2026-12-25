@@ -4,6 +4,11 @@ import { auth } from "@/firebase/client";
 import { createUserWithEmailAndPassword } from "firebase/auth";
 
 export async function POST(request: NextRequest) {
+  // Only allow in development
+  if (process.env.NODE_ENV !== "development") {
+    return NextResponse.json({ error: "Not allowed in production" }, { status: 403 });
+  }
+
   try {
     // Create user in Firebase Auth
     const userCredential = await createUserWithEmailAndPassword(

@@ -12,9 +12,8 @@ export function getCurrentUserFromStorage(): any {
   
   try {
     const userData = localStorage.getItem("userData");
-    const sessionToken = localStorage.getItem("sessionToken");
     
-    if (!userData || !sessionToken) {
+    if (!userData) {
       return null;
     }
     

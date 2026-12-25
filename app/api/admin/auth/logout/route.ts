@@ -1,12 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
-import { adminSignOut } from "@/lib/actions/auth.action";
+import { adminSignOut, verifyAdminSession } from "@/lib/actions/auth.action";
 
 export async function POST(request: NextRequest) {
   try {
     const adminSession = request.cookies.get("admin_session")?.value;
 
     if (adminSession) {
-      await adminSignOut(adminSession);
+      const result = await verifyAdminSession(adminSession);
+      if (result.admin) {
+        await adminSignOut(result.admin.id);
+      }
     }
 
     const response = NextResponse.json(

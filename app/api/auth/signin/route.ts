@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/firebase/admin";
 import { auth } from "@/firebase/client";
+import { createSession, sessionCookieOptions } from "@/lib/session";
 import { signInWithEmailAndPassword } from "firebase/auth";
 
 export async function POST(request: NextRequest) {
@@ -33,18 +34,14 @@ export async function POST(request: NextRequest) {
         email: userData.email,
         uid: userData.uid,
       },
-      sessionToken: userData.uid, // Include session token in response body
     });
 
     // Set session cookie
-    response.cookies.set("session", userData.uid, {
-      httpOnly: false, // Allow JavaScript access for debugging
-      secure: false, // Allow HTTP in development
-      sameSite: "lax",
-      maxAge: 60 * 60 * 24 * 7, // 7 days
-      path: "/",
-      domain: "localhost", // Explicitly set domain
-    });
+    response.cookies.set(
+      "session",
+      await createSession(await user.getIdToken()),
+      sessionCookieOptions
+    );
 
     return response;
   } catch (error) {

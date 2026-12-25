@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { adminSignIn } from "@/lib/actions/auth.action";
+import { sessionCookieOptions } from "@/lib/session";
 
 export async function POST(request: NextRequest) {
   try {
@@ -27,13 +28,8 @@ export async function POST(request: NextRequest) {
       { status: 200 }
     );
 
-    if (result.admin) {
-      response.cookies.set("admin_session", result.admin.id, {
-        httpOnly: true,
-        secure: process.env.NODE_ENV === "production",
-        sameSite: "lax",
-        maxAge: 60 * 60 * 24 * 7, // 7 days
-      });
+    if (result.sessionCookie) {
+      response.cookies.set("admin_session", result.sessionCookie, sessionCookieOptions);
     }
 
     return response;
